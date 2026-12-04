@@ -32,11 +32,23 @@ else
   gcloud iam service-accounts create "$SA_NAME" --display-name="Kioku bot" --project "$PROJECT"
 fi
 
-if [[ -f "$KEY_FILE" ]]; then
+if [[ -s "$KEY_FILE" ]]; then
   echo "✓ $KEY_FILE already exists, not creating a new key"
 else
   echo "→ creating key $KEY_FILE"
-  gcloud iam service-accounts keys create "$KEY_FILE" --iam-account "$SA_EMAIL" --project "$PROJECT"
+  # A new service account takes a few seconds to become visible to the IAM API; retry until it is.
+  for attempt in 1 2 3 4 5 6; do
+    if gcloud iam service-accounts keys create "$KEY_FILE" --iam-account "$SA_EMAIL" --project "$PROJECT"; then
+      break
+    fi
+    rm -f "$KEY_FILE"   # a failed attempt can leave an empty file behind
+    if [[ $attempt -eq 6 ]]; then
+      echo "✗ could not create the key. Wait a minute and run this again."
+      exit 1
+    fi
+    echo "  service account not ready yet, retrying in 10s ($attempt/5)"
+    sleep 10
+  done
   chmod 600 "$KEY_FILE"
 fi
 

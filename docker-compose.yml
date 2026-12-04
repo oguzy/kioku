@@ -5,6 +5,8 @@ services:
     # image: ghcr.io/<your-github-user>/kioku:latest
     container_name: kioku
     restart: unless-stopped
+    # Run as the host user that owns service-account.json and ./data (the Makefile sets these)
+    user: "${KIOKU_UID:-10001}:${KIOKU_GID:-10001}"
     env_file: .env
     environment:
       GOOGLE_CREDENTIALS_FILE: /run/secrets/service-account.json
