@@ -46,11 +46,15 @@ Claude is given four tools — list, create, update and delete events — and ca
 You need about 15 minutes and:
 
 - a Telegram account
-- a Google account and the [gcloud CLI](https://cloud.google.com/sdk/docs/install)
-- an [Anthropic API key](https://console.anthropic.com/)
-- a machine that stays on (a desktop, a Raspberry Pi, a small VPS) with Docker, Python 3.11+ and `make`
+- a Google account
+- an [Anthropic API key](https://console.anthropic.com/) with credits on the account (the API is billed separately from a Claude.ai subscription)
+- a machine that stays on (a desktop, a Raspberry Pi, a small VPS) with Docker, Python 3.11+, `curl` and `make`
+
+The [gcloud CLI](https://cloud.google.com/sdk/docs/install) and the Docker Compose plugin are needed too, but you don't have to install them yourself: if they're missing, `make setup` and `make up` install them into your home directory, without sudo (`make gcloud-install`, `make compose-install`).
 
 Run `make` at any time to see every available command.
+
+> On Arch Linux? See [Arch Linux notes](#arch-linux-notes) first.
 
 ### 1. Create the bot in Telegram (the only manual step)
 
@@ -81,18 +85,19 @@ This runs, in order:
 
 | Step | What it does |
 |---|---|
+| `make gcloud-install` | Installs the gcloud CLI into `~/google-cloud-sdk` if it isn't on your `PATH` yet |
 | `make google-project` | Creates the Google Cloud project, enables the Calendar API, creates an `kioku-bot` service account and saves its key to `service-account.json` |
 | `make calendar-create` | Creates a "Family" calendar, shares it with everyone in `FAMILY_EMAILS`, and writes `GOOGLE_CALENDAR_ID` to `.env` |
 | `make telegram-setup` | Sets the bot's display name, description and `/` command menu |
 
-Each family member gets an email from Google — they click it to add the calendar to their own calendar app.
+Each family member gets an email from Google — they click it to add the calendar to their own calendar app. Include your own address in `FAMILY_EMAILS`: the calendar belongs to the service account, so nobody sees it unless it's shared with them.
 
 > Already have a calendar you'd like to use? Skip `calendar-create`: share your calendar with the service account's email ("Make changes to events"), put its ID in `GOOGLE_CALENDAR_ID`, and run `make calendar-check`.
 
 ### 4. Connect the family
 
-1. Create a Telegram group for the family and add the bot.
-2. Each person sends `/id` to the bot in a **private** chat; someone also sends `/id` in the **group**.
+1. Create a Telegram group for the family, add the bot, and **make the bot a group admin** (Group info → Administrators → Add Admin; it needs no permissions). Bots run in *privacy mode* by default and don't receive `@YourBot …` messages in groups otherwise — only slash commands. Alternatively, in @BotFather send `/setprivacy` → *Disable*, then remove the bot from the group and add it back.
+2. Each person sends `/id` to the bot in a **private** chat; someone also sends `/id` in the **group**. The bot isn't running yet, so it won't answer — that's expected; the messages wait on Telegram's servers (for up to 24 hours).
 3. Save everyone's ids and the group id to `.env`, then start the bot:
 
 ```bash
@@ -103,7 +108,23 @@ make logs
 
 That's it — say hi in the group: `@YourBot what's on this week?`
 
-To add someone later: they send `/id`, then `make down && make telegram-ids-save && make up`, and `make calendar-share EMAILS=their@gmail.com`.
+To add someone later: they send `/id` to the bot (it answers with their user id once it's running), add that id to `ALLOWED_USER_IDS` in `.env` (comma-separated), run `make restart`, and `make calendar-share EMAILS=their@gmail.com`. People who only read the digest and reminders in the group don't need to be added.
+
+Always start the bot with `make up` rather than plain `docker compose up`: the Makefile runs the container as your own user, so it can read `service-account.json` (which is `chmod 600`) and write to `./data`.
+
+### Arch Linux notes
+
+Tested on Arch with Python 3.14. Everything above works as-is; the Arch-specific bits are:
+
+```bash
+sudo pacman -S --needed docker make python curl
+sudo systemctl enable --now docker        # start Docker now and at every boot
+sudo usermod -aG docker "$USER"           # use docker without sudo (log out and back in)
+```
+
+- **Docker Compose** — Arch's `docker` package doesn't include `docker compose`. Either `sudo pacman -S docker-compose`, or let `make up` / `make compose-install` drop the plugin into `~/.docker/cli-plugins`.
+- **gcloud** — not in the official repos. Either install it from the AUR (`yay -S google-cloud-cli`, then open a new terminal), or let `make setup` / `make gcloud-install` put it in `~/google-cloud-sdk`. The Makefile finds it there even before your shell's `PATH` is reloaded.
+- **Restarts** — with `docker.service` enabled and the container's `restart: unless-stopped`, the bot comes back by itself after a reboot.
 
 ### Running without Docker
 
@@ -112,6 +133,24 @@ python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\act
 pip install .
 python -m kioku
 ```
+
+## Troubleshooting
+
+`make logs` shows what the bot is doing. Log times are in UTC.
+
+| Symptom | Cause and fix |
+|---|---|
+| `/today` works in the group but `@YourBot …` messages get no answer | Telegram privacy mode — make the bot a group admin (see step 4). |
+| Bot answers *"Sorry, something went wrong"* and the log says `credit balance is too low` | Add credits at console.anthropic.com → Settings → Billing. No restart needed. Slash commands, the digest and reminders keep working without credits. |
+| Bot answers *"Sorry, I only work for my family"* | That person's Telegram id isn't in `ALLOWED_USER_IDS`; add it and `make restart`. |
+| `/id` gets no reply | The bot isn't running yet; that's expected during setup. `make telegram-ids` shows the queued messages. |
+| `make telegram-ids` says the bot is running | It can only read queued messages while the bot is stopped: `make down` first. |
+| `JSONDecodeError` from `make calendar-create` | `service-account.json` is empty or broken. Delete it and run `make google-project` again. |
+| `gcloud ... keys create ... NOT_FOUND` right after the service account was created | Google is still propagating the new account; the script retries for a minute. If it still fails, wait and run `make google-project` again. |
+| `PermissionError` on `service-account.json` or `data/kioku.db` | The container was started without `make`. Use `make up` / `make restart`. |
+| `Temporary failure in name resolution` in the logs | The machine lost its connection (or woke from sleep). The bot retries on its own. |
+
+Reminders and the digest are only sent while the machine is on — on a laptop that sleeps, they're skipped.
 
 ## Configuration
 
