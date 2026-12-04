@@ -1,0 +1,10 @@
+.env
+service-account.json
+data/
+.git/
+.github/
+tests/
+__pycache__/
+.venv/
+venv/
+*.db

@@ -1,0 +1,35 @@
+[project]
+name = "kioku"
+version = "0.1.0"
+description = "A Telegram bot that keeps one shared Google Calendar for the whole family, powered by Claude."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+dependencies = [
+    "python-telegram-bot[job-queue]>=21.6,<23",
+    "anthropic>=0.40",
+    "google-api-python-client>=2.140",
+    "google-auth>=2.30",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+kioku = "kioku.bot:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["kioku"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E741", "E501"]  # long lines in prompt text are fine

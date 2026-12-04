@@ -1,0 +1,14 @@
+services:
+  kioku:
+    build: .
+    # Or use the published image instead of building locally:
+    # image: ghcr.io/<your-github-user>/kioku:latest
+    container_name: kioku
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      GOOGLE_CREDENTIALS_FILE: /run/secrets/service-account.json
+      DB_PATH: /app/data/kioku.db
+    volumes:
+      - ./service-account.json:/run/secrets/service-account.json:ro
+      - ./data:/app/data
